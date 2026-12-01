@@ -37,6 +37,8 @@ OR REPLACE TABLE Credentials (
     username varchar(255) NOT NULL,
     user_id int NOT NULL,
     password_salted varchar(255) NOT NULL,
+    reset_code_hash CHAR(64) NULL,
+    reset_expires_at DATETIME NULL,
     PRIMARY KEY (username),
     FOREIGN KEY (user_id) REFERENCES Users (user_id)
 );

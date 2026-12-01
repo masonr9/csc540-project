@@ -1,109 +1,86 @@
 <?php
-//======================================================================
-// Create Account
-//======================================================================
+require_once __DIR__ . '/path.php';
+session_start();
 
-include_once (realpath(dirname(__FILE__).'/path.php'));
-include_once (realpath(dirname(__FILE__).'/config.php'));
-
-/* Salt used for seasoning */
-$salt = 'authentication';
-
-if ($_SERVER["REQUEST_METHOD"] == "POST") {
-    // collect value of input field
-    $first_name = $_POST['first_name'];
-    $last_name = $_POST['last_name'];
-    $email = $_POST['email'];
-    $phone = $_POST['phone'];
-    $username = $_POST['username'];
-    $password = $_POST['password'];
-    $street = $_POST['street'];
-    $street_additional = $_POST['street_additional'];
-    $city = $_POST['city'];
-    $state_code = $_POST['state'];
-    $post_code = $_POST['zip'];
-
-    if (empty($first_name) || empty($last_name) || empty($email) || empty($phone) || empty($username) || empty($password) ) {
-        echo "All fields are required.";
-        exit();
-    }
-
-    // Check if username already exists
-    $check_user = $db_connection->prepare(
-        "SELECT u.user_id 
-        FROM Users u 
-        INNER JOIN Credentials c 
-        ON u.user_id = c.user_id 
-        WHERE c.username = ?");
-    $check_user->bind_param("s", $username);
-    $check_user->execute();
-    $check_user->store_result();
-
-    if ($check_user->num_rows > 0) {
-        echo "Username already exists. Please choose a different username.";
-        $check_user->close();
-        exit();
-    }
-    $check_user->close();
-
-    // Insert into Contacts table
-    $insert_contact = $db_connection->prepare("INSERT INTO Contacts (first_name, last_name, email, phone, street_1, street_2, city, state_code, post_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
-    $insert_contact->bind_param("sssssssss", $first_name, $last_name, $email, $phone, $street, $street_additional, $city, $state_code, $post_code);
-    
-    if ($insert_contact->execute()) {
-        // Get the contact_id of the newly inserted contact
-        $contact_id = $insert_contact->insert_id;
-        $insert_contact->close();
-
-        // Insert into Users table with default role_id = 2 (user)
-        $role_id = 2; // Default role_id for regular users
-        $insert_user = $db_connection->prepare("INSERT INTO Users (contact_id, role_id) VALUES (?, ?)");
-        $insert_user->bind_param("ii", $contact_id, $role_id);
-        
-        if ($insert_user->execute()) {
-            // Get the user_id of the newly inserted user
-            $user_id = $insert_user->insert_id;
-            $insert_user->close();
-
-            // Insert into Credentials table with hashed password
-            //$hashed_password = password_hash($password, PASSWORD_DEFAULT);
-            $password_salted = crypt($password, $salt);
-            $insert_credential = $db_connection->prepare("INSERT INTO Credentials (user_id, username, password_salted) VALUES (?, ?, ?)");
-            $insert_credential->bind_param("iss", $user_id, $username, $password_salted);
-
-            if ($insert_credential->execute()) {
-                $insert_credential->close();
-                echo "Account created successfully! You will be redirected to the login page in <span id='countdown'>5</span> seconds...";
-                echo "<br><a href='" . BASE_URL . "/index.php'>Click here to login now</a>";
-                echo "<script>
-                        let timeLeft = 5;
-                        const countdown = document.getElementById('countdown');
-                        
-                        const timer = setInterval(function() {
-                            timeLeft--;
-                            countdown.textContent = timeLeft;
-                            
-                            if (timeLeft <= 0) {
-                                clearInterval(timer);
-                                window.location.href = '" . BASE_URL . "/index.php';
-                            }
-                        }, 1000);
-                      </script>";
-            } else {
-                echo "Error creating credentials: " . $db_connection->error;
-            }
-        } else {
-            echo "Error creating user: " . $db_connection->error;
-        }
-    } else {
-        echo "Error creating contact: " . $db_connection->error;
-    }   
-    $db_connection->close();
-} else {
-    echo "Invalid request method.";
+function signupError(string $message, array $values = []): void
+{
+    $_SESSION['signup_error'] = $message;
+    $_SESSION['signup_values'] = $values;
+    header('Location: ' . BASE_URL . '/create_account.php', true, 303);
+    exit;
 }
 
-exit();
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    header('Location: ' . BASE_URL . '/create_account.php');
+    exit;
+}
+if (empty($_SESSION['signup_csrf']) || !is_string($_POST['csrf_token'] ?? null)
+    || !hash_equals($_SESSION['signup_csrf'], $_POST['csrf_token'])) {
+    signupError('Reopen the Create Account form and try again.');
+}
 
+$values = [];
+foreach (['first_name', 'last_name', 'email', 'phone', 'username', 'street', 'street_additional', 'city', 'state', 'zip'] as $field) {
+    $value = $_POST[$field] ?? '';
+    if (!is_string($value) || mb_strlen($value, 'UTF-8') > 255) {
+        signupError('Each contact and username field can contain up to 255 characters.');
+    }
+    $values[$field] = trim($value);
+}
+foreach (['first_name', 'last_name', 'email', 'phone', 'username'] as $required) {
+    if ($values[$required] === '') {
+        signupError('Enter your name, email, phone number, and username.', $values);
+    }
+}
+if (!filter_var($values['email'], FILTER_VALIDATE_EMAIL)) {
+    signupError('Enter a valid email address.', $values);
+}
+$password = $_POST['password'] ?? '';
+if (!is_string($password) || mb_strlen($password, 'UTF-8') < 6 || strlen($password) > 72 || str_contains($password, "\0")) {
+    signupError('Use a password at least 6 characters long and no longer than 72 bytes.', $values);
+}
+if ($values['zip'] !== '' && (!ctype_digit($values['zip']) || (int) $values['zip'] > 2147483647)) {
+    signupError('Enter a numeric ZIP code, or leave it blank.', $values);
+}
+$postCode = $values['zip'] === '' ? null : (int) $values['zip'];
+$passwordHash = password_hash($password, PASSWORD_DEFAULT);
 
-?>
+mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+require_once __DIR__ . '/config.php';
+if (!isset($db_connection) || !($db_connection instanceof mysqli)) {
+    signupError('Unable to create your account right now. Please try again.', $values);
+}
+try {
+    $db_connection->begin_transaction();
+    $contact = $db_connection->prepare(
+        'INSERT INTO Contacts (first_name, last_name, email, phone, street_1, street_2, city, state_code, post_code)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    );
+    $contact->bind_param('ssssssssi', $values['first_name'], $values['last_name'], $values['email'], $values['phone'],
+        $values['street'], $values['street_additional'], $values['city'], $values['state'], $postCode);
+    $contact->execute();
+    $contactId = $contact->insert_id;
+
+    $user = $db_connection->prepare('INSERT INTO Users (contact_id, role_id) VALUES (?, 2)');
+    $user->bind_param('i', $contactId);
+    $user->execute();
+    $userId = $user->insert_id;
+
+    // The username primary key decides between simultaneous signups for the same name.
+    $credential = $db_connection->prepare('INSERT INTO Credentials (user_id, username, password_salted) VALUES (?, ?, ?)');
+    $credential->bind_param('iss', $userId, $values['username'], $passwordHash);
+    $credential->execute();
+    $db_connection->commit();
+} catch (mysqli_sql_exception $exception) {
+    $db_connection->rollback();
+    if ((int) $exception->getCode() === 1062) {
+        signupError('Username already exists. Please choose a different username.', $values);
+    }
+    error_log('CSC540 signup database error: ' . $exception->getCode());
+    signupError('Unable to create your account right now. Please try again.', $values);
+}
+
+unset($_SESSION['signup_csrf'], $_SESSION['signup_error'], $_SESSION['signup_values'], $_SESSION['error']);
+$_SESSION['message'] = 'Account created successfully. You can now log in.';
+header('Location: ' . BASE_URL . '/index.php', true, 303);
+exit;

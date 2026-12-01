@@ -214,6 +214,12 @@ Its main tables include:
 - User-specific financial records
 - CSRF protection on supported forms
 
+### Password recovery
+
+Existing databases need the additive migration in `migrations/password_recovery.sql`. From the login page, choose **Forgot Password**, enter the username and registered email, then use the emailed code within 15 minutes. A new code can be requested after one minute.
+
+The app uses PHP mail for delivery. Configure the host's mail transport and set `CSC540_MAIL_FROM` to a sender address it accepts. For a local classroom demo, the web server can set `CSC540_RECOVERY_OUTBOX` for `forgot_pass.php` to a private directory outside the web root. In that mode, open the newest CSC540 .eml file in that folder to read the code.
+
 ---
 
 <a id="team-contributions"></a>
