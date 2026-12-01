@@ -90,7 +90,8 @@ if (!isset($_SESSION)) {
         <?php
             /* User Information */
             if (isset($_SESSION['user_first']) && isset($_SESSION['user_type'])) {
-                echo 'Welcome ' . $_SESSION['user_first'] . ' (' . $_SESSION['user_type'] . ')';
+                echo 'Welcome ' . htmlspecialchars($_SESSION['user_first'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')
+                    . ' (' . htmlspecialchars($_SESSION['user_type'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . ')';
                 echo ' | <a href="../php/logout.php">Logout</a>';
             } else {
                 echo 'Not Logged In';
